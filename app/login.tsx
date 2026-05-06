@@ -1,8 +1,10 @@
-import { Feather, FontAwesome5, Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { Feather, FontAwesome5, Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import { ActivityIndicator, Dimensions, ImageBackground, KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { authService } from '../services/authService';
+import { tokenStorage } from '../services/tokenStorage';
 
 const BG_IMAGE = require('../assets/images/login-bg.png');
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
@@ -17,8 +19,6 @@ export default function LoginPage() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
-  const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5000';
-
   const handleLogin = async () => {
     if (!username || !password) {
       setError('Please enter both username and password');
@@ -29,26 +29,18 @@ export default function LoginPage() {
     setError('');
 
     try {
-      const response = await fetch(`${API_URL}/api/auth/login`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ username, password }),
-      });
+      const data = await authService.login({ username, password });
 
-      const data = await response.json();
-
-      if (response.ok) {
-        // Here you would typically store the token (e.g., using SecureStore)
-        // For now, we just navigate to the tabs
-        router.replace('/(tabs)');
-      } else {
-        setError(data.error || 'Invalid username or password');
+      if (data.token) {
+        await tokenStorage.saveToken(data.token);
       }
-    } catch (err) {
+
+      // Here you would typically store the token (e.g., using SecureStore)
+      // For now, we just navigate to the tabs
+      router.replace('/(tabs)');
+    } catch (err: any) {
       console.error('Login error:', err);
-      setError('Connection failed. Please check your network.');
+      setError(err.message || 'Connection failed. Please check your network.');
     } finally {
       setLoading(false);
     }
@@ -58,7 +50,7 @@ export default function LoginPage() {
     const demoUsername = role === 'admin' ? 'demo_school' : 'demo_driver';
     setUsername(demoUsername);
     setPassword('demo123');
-    
+
     // Give state a moment to update before calling handleLogin
     setTimeout(() => {
       handleLogin();
@@ -96,7 +88,7 @@ export default function LoginPage() {
               <View className="w-20 h-20 rounded-3xl bg-indigo-600 items-center justify-center shadow-xl shadow-indigo-300 mb-6">
                 <FontAwesome5 name="bus-alt" size={42} color="#fff" />
               </View>
-              <Text className="text-4xl font-black text-slate-900 tracking-tight">Bus Master</Text>
+              <Text className="text-4xl font-black text-slate-900 tracking-tight">Driver Login</Text>
               <Text className="text-slate-500 text-base font-medium mt-1">Smart Fleet Management</Text>
             </View>
 
@@ -194,26 +186,8 @@ export default function LoginPage() {
                 <View className="flex-1 h-[1px] bg-slate-100" />
               </View>
 
-              <View className="flex-row w-full gap-4">
-                <TouchableOpacity
-                  className="flex-1 bg-indigo-50/50 border border-indigo-100 p-4 rounded-3xl items-center"
-                  onPress={() => handleDemoLogin('admin')}
-                >
-                  <View className="w-12 h-12 rounded-2xl bg-white shadow-sm items-center justify-center mb-3">
-                    <MaterialCommunityIcons name="shield-account" size={24} color="#4f46e5" />
-                  </View>
-                  <Text className="text-xs font-black text-indigo-900">ADMIN</Text>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  className="flex-1 bg-emerald-50/50 border border-emerald-100 p-4 rounded-3xl items-center"
-                  onPress={() => handleDemoLogin('driver')}
-                >
-                  <View className="w-12 h-12 rounded-2xl bg-white shadow-sm items-center justify-center mb-3">
-                    <FontAwesome5 name="id-card" size={20} color="#059669" />
-                  </View>
-                  <Text className="text-xs font-black text-emerald-900">DRIVER</Text>
-                </TouchableOpacity>
+              <View className="flex-row w-full">
+                {/* */}
               </View>
             </View>
 

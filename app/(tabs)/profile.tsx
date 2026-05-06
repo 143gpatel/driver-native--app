@@ -1,15 +1,39 @@
-import React from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Image, Switch } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, Image, Switch, ActivityIndicator } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { authService } from '../../services/authService';
+import { tokenStorage } from '../../services/tokenStorage';
 
 export default function DriverProfile() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const [user, setUser] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
 
   const [isNotificationsEnabled, setIsNotificationsEnabled] = React.useState(true);
   const [isLocationSharing, setIsLocationSharing] = React.useState(true);
+
+  useEffect(() => {
+    fetchProfile();
+  }, []);
+
+  const fetchProfile = async () => {
+    try {
+      setLoading(true);
+      const data = await authService.getProfile();
+      setUser(data.user || data);
+    } catch (error: any) {
+      console.error('Failed to fetch profile:', error);
+      if (error.message?.includes('401') || error.message?.includes('Unauthorized')) {
+        await tokenStorage.removeToken();
+        router.replace('/login');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const menuItems = [
     { icon: 'shield-check-outline', label: 'License & Documents', color: 'text-blue-500', bg: 'bg-blue-50' },
@@ -17,6 +41,14 @@ export default function DriverProfile() {
     { icon: 'alert-circle-outline', label: 'Emergency Contacts', color: 'text-rose-500', bg: 'bg-rose-50' },
     { icon: 'cog-outline', label: 'Vehicle Settings', color: 'text-slate-500', bg: 'bg-slate-50' },
   ];
+
+  if (loading) {
+    return (
+      <View className="flex-1 items-center justify-center bg-white">
+        <ActivityIndicator size="large" color="#6366f1" />
+      </View>
+    );
+  }
 
   return (
     <View className="flex-1 bg-white">
@@ -44,15 +76,17 @@ export default function DriverProfile() {
             <View className="relative">
               <View className="w-32 h-32 rounded-[48px] bg-slate-100 items-center justify-center border-4 border-white shadow-lg overflow-hidden">
                 <Image 
-                  source={{ uri: 'https://images.unsplash.com/photo-1633332755192-727a05c4013d?w=400&h=400&fit=crop' }} 
+                  source={{ uri: user?.profile_image || 'https://images.unsplash.com/photo-1633332755192-727a05c4013d?w=400&h=400&fit=crop' }} 
                   className="w-full h-full"
                 />
               </View>
               <View className="absolute bottom-1 right-1 w-8 h-8 bg-emerald-500 rounded-full border-4 border-white" />
             </View>
 
-            <Text className="text-slate-900 text-2xl font-black mt-6">John Driver</Text>
-            <Text className="text-slate-400 font-bold text-sm uppercase tracking-widest mt-1">Senior Driver • Route #42B</Text>
+            <Text className="text-slate-900 text-2xl font-black mt-6">{user?.name || user?.full_name || 'John Driver'}</Text>
+            <Text className="text-slate-400 font-bold text-sm uppercase tracking-widest mt-1">
+              {user?.role === 'driver' ? 'Senior Driver' : 'Staff'} • {user?.route_name || 'Route #42B'}
+            </Text>
             
             <View className="flex-row gap-4 mt-8 w-full">
               <View className="flex-1 items-center py-4 bg-slate-50 rounded-3xl">
@@ -125,7 +159,10 @@ export default function DriverProfile() {
 
           {/* Logout Button */}
           <TouchableOpacity 
-            onPress={() => router.replace('/login')}
+            onPress={async () => {
+              await tokenStorage.removeToken();
+              router.replace('/login');
+            }}
             className="mt-12 bg-rose-50 py-5 rounded-[28px] border border-rose-100 flex-row items-center justify-center"
           >
             <Ionicons name="log-out" size={20} color="#f43f5e" />

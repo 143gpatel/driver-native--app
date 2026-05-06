@@ -1,51 +1,83 @@
-# Bus Management System - Backend API
+# Driver Mobile API Service
 
-This is the backend API for the Bus Management mobile application.
+Standalone Node.js Express backend for the Bus Management Driver Mobile App.
 
-## Technologies
-- Node.js
-- Express
-- PostgreSQL (Neon)
+## 🚀 Features
+
+- RESTful API structure (MVC)
 - JWT Authentication
-- Bcrypt Hashing
+- Connection pooling for MySQL
+- Security middleware (Helmet, CORS)
+- Logging (Morgan)
+- Centralized error handling
 
-## Getting Started
+## 🛠️ Tech Stack
 
-1. **Install Dependencies**:
+- **Node.js**
+- **Express.js**
+- **MySQL** (via `mysql2`)
+- **JWT** (JSON Web Tokens)
+
+## 📁 Project Structure
+
+```
+driver-api/
+├── config/         # Database and other configurations
+├── controllers/    # Request handlers
+├── middleware/     # Custom middleware (auth, errors, etc.)
+├── models/         # Database models/helpers
+├── routes/         # API routes
+├── utils/          # Utility functions
+├── .env            # Environment variables
+├── app.js          # Express app configuration
+├── server.js       # Entry point
+└── package.json    # Dependencies and scripts
+```
+
+## ⚙️ Setup Instructions
+
+1. **Clone/Move the project** to your desired location.
+2. **Install dependencies**:
    ```bash
-   cd server
    npm install
    ```
-
-2. **Configure Environment Variables**:
-   Create a `.env` file in the `server` directory:
+3. **Configure Environment Variables**:
+   Update the `.env` file with your database credentials and JWT secret.
    ```env
-   PORT=5000
-   DATABASE_URL=your_neon_database_url
-   JWT_SECRET=your_jwt_secret
+   PORT=3001
+   DB_HOST=192.168.0.19
+   DB_USER=localuser
+   DB_PASSWORD=123456
+   DB_NAME=conceptschool
+   JWT_SECRET=your_jwt_secret_key_here
    ```
+4. **Run the server**:
+   - For development: `npm run dev`
+   - For production: `npm start`
 
-3. **Run the Server**:
-   ```bash
-   node index.js
-   ```
+## 📡 API Endpoints
 
-## API Endpoints
+### Authentication
+- `POST /api/auth/login` - Login and get token
+- `POST /api/auth/logout` - Logout
+- `GET /api/auth/me` - Get current user info
 
-### Auth
-- `POST /api/auth/login`: Authenticate a user and return a JWT token.
-  - Body: `{ "username": "...", "password": "..." }`
-- `GET /api/auth/profile`: Get current user info (requires Bearer token).
+### Driver
+- `GET /api/driver/dashboard` - Get driver dashboard data
+- `GET /api/driver/profile` - Get driver profile
 
-## Database Schema
-The server uses a `users` table:
-```sql
-CREATE TABLE users (
-  id SERIAL PRIMARY KEY,
-  username VARCHAR(255) UNIQUE NOT NULL,
-  password VARCHAR(255) NOT NULL,
-  role VARCHAR(50) NOT NULL,
-  full_name VARCHAR(255),
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-```
+### Routes
+- `GET /api/routes` - Get all active routes
+- `GET /api/routes/:id` - Get route details and stops
+
+### Vehicles
+- `GET /api/vehicles` - Get all vehicles
+- `GET /api/vehicles/:id/health` - Get vehicle health status
+
+## 📱 Mobile Integration
+
+The mobile app can connect using:
+`http://192.168.0.19:3001/api/...`
+
+---
+Built by Antigravity AI

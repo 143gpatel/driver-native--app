@@ -1,67 +1,40 @@
 import React from 'react';
-import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator, RefreshControl } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useNotifications } from '@/hooks/useNotifications';
+import { driverService } from '../services/driverService';
 
 export default function Notifications() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const { status, requestPermissions } = useNotifications();
+  const [notifications, setNotifications] = React.useState<any[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [refreshing, setRefreshing] = React.useState(false);
 
-  const notifications = [
-    {
-      id: 1,
-      title: 'Route Update',
-      message: 'New student added to Morning Shift (Route #42B). Please check the updated map.',
-      time: '10 mins ago',
-      type: 'info',
-      icon: 'information-circle',
-      color: 'text-blue-600',
-      bg: 'bg-blue-50',
-    },
-    {
-      id: 2,
-      title: 'Emergency Alert',
-      message: 'Heavy traffic reported on MG Road. Suggesting alternative route to St. Xavier School.',
-      time: '45 mins ago',
-      type: 'warning',
-      icon: 'warning',
-      color: 'text-amber-600',
-      bg: 'bg-amber-50',
-    },
-    {
-      id: 3,
-      title: 'Attendance Marked',
-      message: 'All students for Stop #03 (Royal Palms) have been marked present.',
-      time: '2 hours ago',
-      type: 'success',
-      icon: 'checkmark-circle',
-      color: 'text-emerald-600',
-      bg: 'bg-emerald-50',
-    },
-    {
-      id: 4,
-      title: 'Leave Request',
-      message: 'Sanya Gupta (Grade 2-C) will be absent today. Parent has updated the status.',
-      time: 'Yesterday',
-      type: 'info',
-      icon: 'person-remove',
-      color: 'text-indigo-600',
-      bg: 'bg-indigo-50',
-    },
-    {
-      id: 5,
-      title: 'System Update',
-      message: 'Version 2.4.0 is now live. New performance improvements and bug fixes.',
-      time: 'Yesterday',
-      type: 'info',
-      icon: 'rocket',
-      color: 'text-slate-600',
-      bg: 'bg-slate-50',
-    },
-  ];
+  React.useEffect(() => {
+    fetchNotifications();
+  }, []);
+
+  const fetchNotifications = async () => {
+    try {
+      if (!refreshing) setLoading(true);
+      const data = await driverService.getNotifications();
+      setNotifications(data.notifications || data || []);
+    } catch (error) {
+      console.error('Failed to fetch notifications:', error);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  const onRefresh = React.useCallback(() => {
+    setRefreshing(true);
+    fetchNotifications();
+  }, []);
 
   return (
     <View className="flex-1 bg-slate-50">
@@ -88,6 +61,9 @@ export default function Notifications() {
         className="flex-1"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ padding: 20 }}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={['#4f46e5']} />
+        }
       >
         {/* Permission Request Banner */}
         {status !== 'granted' && (
@@ -108,30 +84,50 @@ export default function Notifications() {
 
         <View className="flex-row items-center justify-between mb-6 px-2">
           <Text className="text-slate-400 text-xs font-bold uppercase tracking-widest">Recent Updates</Text>
-          <View className="bg-rose-500 px-2 py-0.5 rounded-full">
-            <Text className="text-white text-[10px] font-bold">2 New</Text>
-          </View>
+          {notifications.length > 0 && (
+            <View className="bg-rose-500 px-2 py-0.5 rounded-full">
+              <Text className="text-white text-[10px] font-bold">{notifications.length} New</Text>
+            </View>
+          )}
         </View>
 
-        {notifications.map((notif) => (
-          <TouchableOpacity 
-            key={notif.id}
-            className="bg-white p-5 rounded-[28px] mb-4 shadow-sm border border-slate-100 flex-row"
-          >
-            <View className={`w-12 h-12 rounded-2xl ${notif.bg} items-center justify-center mr-4`}>
-              <Ionicons name={notif.icon as any} size={24} color={notif.color.replace('text-', '#').replace('600', '500')} />
+        {loading && notifications.length === 0 ? (
+          <View className="py-20 items-center">
+            <ActivityIndicator size="large" color="#4f46e5" />
+            <Text className="text-slate-400 mt-4 font-medium">Fetching notifications...</Text>
+          </View>
+        ) : notifications.length === 0 ? (
+          <View className="py-20 items-center">
+            <View className="w-20 h-20 bg-slate-100 rounded-full items-center justify-center mb-4">
+              <Ionicons name="notifications-off-outline" size={40} color="#94a3b8" />
             </View>
-            <View className="flex-1">
-              <View className="flex-row justify-between items-start mb-1">
-                <Text className="text-slate-900 font-black text-base">{notif.title}</Text>
-                <Text className="text-slate-400 text-[10px] font-medium">{notif.time}</Text>
+            <Text className="text-slate-500 font-bold">No notifications yet</Text>
+            <Text className="text-slate-400 text-xs mt-1">We'll notify you when something comes up</Text>
+          </View>
+        ) : (
+          notifications.map((notif, index) => (
+            <TouchableOpacity 
+              key={notif.id || index}
+              className="bg-white p-5 rounded-[28px] mb-4 shadow-sm border border-slate-100 flex-row"
+            >
+              <View className={`w-12 h-12 rounded-2xl ${notif.bg || 'bg-indigo-50'} items-center justify-center mr-4`}>
+                <Ionicons 
+                  name={(notif.icon || 'notifications') as any} 
+                  size={24} 
+                  color={(notif.color || 'text-indigo-600').replace('text-', '#').replace('600', '500')} 
+                />
               </View>
-              <Text className="text-slate-500 text-xs leading-5 font-medium">{notif.message}</Text>
-            </View>
-          </TouchableOpacity>
-        ))}
+              <View className="flex-1">
+                <View className="flex-row justify-between items-start mb-1">
+                  <Text className="text-slate-900 font-black text-base">{notif.title}</Text>
+                  <Text className="text-slate-400 text-[10px] font-medium">{notif.time || 'Just now'}</Text>
+                </View>
+                <Text className="text-slate-500 text-xs leading-5 font-medium">{notif.message || notif.content}</Text>
+              </View>
+            </TouchableOpacity>
+          ))
+        )}
 
-        {/* Older Notifications Placeholder */}
         <View className="items-center py-10">
           <View className="h-[1px] w-full bg-slate-200 mb-6" />
           <Text className="text-slate-400 text-xs font-bold uppercase tracking-widest">No more notifications</Text>
