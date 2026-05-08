@@ -3,11 +3,11 @@ const db = require('../config/db');
 class Driver {
   static async findByUserId(userId, schoolId) {
     const [rows] = await db.execute(
-      `SELECT id, full_name, email, phone, photo_url, assigned_vehicle, license_number, license_expiry_date, 
-              blood_group, emergency_contact, address, aadhar_card_number, safety_score, punctuality_score, 
-              total_trips, total_distance
-       FROM school_drivers
-       WHERE school_id = ? AND user_id = ?
+      `SELECT sd.*, r.route_name, r.route_code, v.vehicle_number as bus_label
+       FROM school_drivers sd
+       LEFT JOIN routes r ON r.driver_id = sd.id AND r.status = 'active'
+       LEFT JOIN school_vehicles v ON v.id = r.bus_id
+       WHERE sd.school_id = ? AND sd.user_id = ?
        LIMIT 1`,
       [schoolId, userId]
     );
@@ -20,6 +20,32 @@ class Driver {
       [id]
     );
     return rows[0];
+  }
+
+  static async update(userId, schoolId, data) {
+    const fields = [];
+    const values = [];
+
+    // Map allowed fields
+    const allowedFields = ['full_name', 'phone', 'email', 'address', 'blood_group', 'emergency_contact', 'photo_url'];
+
+    for (const key of allowedFields) {
+      if (data[key] !== undefined) {
+        fields.push(`${key} = ?`);
+        values.push(data[key]);
+      }
+    }
+
+    if (fields.length === 0) return null;
+
+    values.push(schoolId, userId);
+
+    const [result] = await db.execute(
+      `UPDATE school_drivers SET ${fields.join(', ')} WHERE school_id = ? AND user_id = ?`,
+      values
+    );
+
+    return result;
   }
 }
 

@@ -1,4 +1,5 @@
 const db = require('../config/db');
+const { getIO } = require('../config/socket');
 
 // @desc    Get attendance for a trip
 // @route   GET /api/driver/attendance?tripId=...
@@ -43,6 +44,8 @@ const markAttendance = async (req, res, next) => {
 
     const field = type === "pickup" ? "pickup_status" : "drop_status";
     const timeField = type === "pickup" ? "pickup_time" : "drop_time";
+    const syncField = type === "drop" ? "return_boarding_status" : null;
+    const syncTimeField = type === "drop" ? "return_boarding_time" : null;
 
     // 1. Find if an attendance record already exists
     const [existingAttendance] = await db.execute(
@@ -57,17 +60,47 @@ const markAttendance = async (req, res, next) => {
 
     if (existingAttendance.length > 0) {
       // 2. Update existing record
-      await db.execute(
-        `UPDATE bus_attendance SET ${field} = ?, ${timeField} = CURRENT_TIMESTAMP WHERE id = ?`,
-        [status, existingAttendance[0].id]
-      );
+      if (syncField) {
+        await db.execute(
+          `UPDATE bus_attendance SET ${field} = ?, ${timeField} = CURRENT_TIMESTAMP, ${syncField} = ?, ${syncTimeField} = CURRENT_TIMESTAMP WHERE id = ?`,
+          [status, status, existingAttendance[0].id]
+        );
+      } else {
+        await db.execute(
+          `UPDATE bus_attendance SET ${field} = ?, ${timeField} = CURRENT_TIMESTAMP WHERE id = ?`,
+          [status, existingAttendance[0].id]
+        );
+      }
     } else {
       // 3. Insert new record
-      await db.execute(
-        `INSERT INTO bus_attendance (trip_id, student_id, stop_id, ${field}, ${timeField})
-         VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`,
-        [trip_id, student_id, stop_id, status]
-      );
+      if (syncField) {
+        await db.execute(
+          `INSERT INTO bus_attendance (trip_id, student_id, stop_id, ${field}, ${timeField}, ${syncField}, ${syncTimeField})
+           VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, ?, CURRENT_TIMESTAMP)`,
+          [trip_id, student_id, stop_id, status, status]
+        );
+      } else {
+        await db.execute(
+          `INSERT INTO bus_attendance (trip_id, student_id, stop_id, ${field}, ${timeField})
+           VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)`,
+          [trip_id, student_id, stop_id, status]
+        );
+      }
+    }
+
+
+    // Emit socket event for real-time update
+    try {
+      const io = getIO();
+      // Emit to the school room so everyone in that school gets the update
+      if (req.user && req.user.school_id) {
+        io.to(`school_${req.user.school_id}`).emit('attendance:update', { trip_id, student_id, status, type });
+        console.log(`[Socket] Emitted attendance:update to school_${req.user.school_id}`);
+      } else {
+        io.emit('attendance:update', { trip_id, student_id, status, type });
+      }
+    } catch (err) {
+      console.error('[Socket] Failed to emit attendance update:', err.message);
     }
 
     res.json({ success: true, message: "Attendance updated." });

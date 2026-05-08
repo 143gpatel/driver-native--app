@@ -9,6 +9,14 @@ export const authService = {
   },
 
   getProfile: async () => {
-    return fetchApi('/api/auth/me');
+    return fetchApi('/api/driver/profile');
+  },
+
+  updateProfile: async (data: any) => {
+    const isFormData = data instanceof FormData;
+    return fetchApi('/api/driver/profile', {
+      method: 'PUT',
+      body: isFormData ? data : JSON.stringify(data),
+    });
   },
 };

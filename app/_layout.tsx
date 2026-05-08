@@ -1,16 +1,50 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Stack, useRouter, useSegments } from 'expo-router';
+import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { ActivityIndicator, View, DeviceEventEmitter, Appearance } from 'react-native';
 import 'react-native-reanimated';
 import '../global.css';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { tokenStorage } from '../services/tokenStorage';
+import { SocketProvider, useSocket } from '../context/SocketContext';
+import { ThemeProvider as CustomThemeProvider, useTheme } from '../context/ThemeContext';
 
 export const unstable_settings = {
   anchor: '(tabs)',
 };
+
+
+
+function GlobalSocketListener() {
+  const { socket } = useSocket();
+
+  useEffect(() => {
+    if (!socket) return;
+
+    const handleNotification = async (data: any) => {
+      console.log('[Global Socket] Notification received:', data);
+
+
+
+      // Emit a global event to refresh data on any screen listening
+      DeviceEventEmitter.emit('refresh-data');
+    };
+
+    socket.on('driver:notification', handleNotification);
+    socket.on('trip:update', () => DeviceEventEmitter.emit('refresh-data'));
+    socket.on('attendance:update', () => DeviceEventEmitter.emit('refresh-data'));
+
+    return () => {
+      socket.off('driver:notification', handleNotification);
+      socket.off('trip:update');
+      socket.off('attendance:update');
+    };
+  }, [socket]);
+
+  return null;
+}
 
 export default function RootLayout() {
   const colorScheme = useColorScheme();
@@ -22,24 +56,42 @@ export default function RootLayout() {
     const checkAuth = async () => {
       try {
         const token = await tokenStorage.getToken();
-        const inAuthGroup = segments[0] === '(tabs)';
+        const isPublicPage = segments[0] === 'login';
 
-        if (token && !inAuthGroup) {
-          // If we have a token but not in tabs, go to tabs
+        if (token && isPublicPage) {
           router.replace('/(tabs)');
-        } else if (!token && inAuthGroup) {
-          // If we don't have a token but trying to access tabs, go to login
+          return;
+        } else if (!token && !isPublicPage) {
           router.replace('/login');
+          return;
         }
       } catch (e) {
         console.error('Auth check error:', e);
-      } finally {
-        setIsReady(true);
       }
     };
 
     checkAuth();
   }, [segments]);
+
+  // Request all permissions on app start
+  useEffect(() => {
+    async function requestPermissions() {
+      try {
+        const { status: fgStatus } = await Location.requestForegroundPermissionsAsync();
+        if (fgStatus === 'granted') {
+          await Location.requestBackgroundPermissionsAsync();
+        }
+      } catch (error) {
+        console.error('Error requesting permissions:', error);
+      } finally {
+        setIsReady(true);
+      }
+    }
+
+    requestPermissions();
+
+
+  }, []);
 
   if (!isReady) {
     return (
@@ -50,14 +102,34 @@ export default function RootLayout() {
   }
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="login" options={{ title: 'Login', headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="notifications" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-      </Stack>
-      <StatusBar style="auto" />
-    </ThemeProvider>
+    <CustomThemeProvider>
+      <SocketProvider>
+        <AppContent />
+      </SocketProvider>
+    </CustomThemeProvider>
+  );
+}
+
+function AppContent() {
+  const { colorScheme } = useTheme();
+  console.log('[AppContent] Theme ColorScheme:', colorScheme);
+
+  return (
+    <View
+      key={colorScheme} // Force re-render of tree when theme changes
+      className={`flex-1 ${colorScheme === 'dark' ? 'dark' : ''}`}
+      style={{ backgroundColor: colorScheme === 'dark' ? '#020617' : '#f8fafc' }}
+    >
+      <GlobalSocketListener />
+      <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+        <Stack>
+          <Stack.Screen name="login" options={{ title: 'Login', headerShown: false }} />
+          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+
+          <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
+        </Stack>
+        <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
+      </ThemeProvider>
+    </View>
   );
 }

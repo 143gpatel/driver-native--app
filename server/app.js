@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
+const path = require('path');
 const { errorHandler } = require('./middleware/error');
 
 // Route imports
@@ -13,6 +14,8 @@ const tripRoutes = require('./routes/tripRoutes');
 const attendanceRoutes = require('./routes/attendanceRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const alertRoutes = require('./routes/alertRoutes');
+const maintenanceRoutes = require('./routes/maintenanceRoutes');
+
 
 const app = express();
 
@@ -21,6 +24,7 @@ app.use(helmet());
 app.use(cors());
 app.use(express.json());
 app.use(morgan('dev'));
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // Routes
 app.use('/api/auth', authRoutes);
@@ -31,6 +35,8 @@ app.use('/api/driver/alerts', alertRoutes);
 app.use('/api/driver', driverRoutes);
 app.use('/api/routes', routeRoutes);
 app.use('/api/vehicles', vehicleRoutes);
+app.use('/api/maintenance', maintenanceRoutes);
+
 
 // Root route
 app.get('/', (req, res) => {

@@ -1,8 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { 
+  ActivityIndicator, 
+  Image, 
+  Linking, 
+  RefreshControl, 
+  ScrollView, 
+  Text, 
+  TextInput, 
+  TouchableOpacity, 
+  View, 
+  DeviceEventEmitter, 
+  Alert 
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { fetchApi } from '../../services/api';
+import { fetchApi, getFullImageUrl } from '../../services/api';
 
 export default function StudentList() {
   const insets = useSafeAreaInsets();
@@ -10,6 +22,8 @@ export default function StudentList() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [students, setStudents] = useState<any[]>([]);
+  const [routeData, setRouteData] = useState<any>(null);
+  const [activeTrip, setActiveTrip] = useState<any>(null);
 
   const fetchStudentsData = async () => {
     try {
@@ -21,12 +35,15 @@ export default function StudentList() {
             stop.students.forEach((student: any) => {
               allStudents.push({
                 ...student,
-                stopName: stop.stopName
+                stopName: stop.stopName,
+                stop_id: stop.id
               });
             });
           }
         });
         setStudents(allStudents);
+        setRouteData(data.route);
+        setActiveTrip(data.activeTrip);
       }
     } catch (error) {
       console.error('Failed to fetch students data:', error);
@@ -40,152 +57,246 @@ export default function StudentList() {
     fetchStudentsData();
   }, []);
 
+  useEffect(() => {
+    const sub = DeviceEventEmitter.addListener('refresh-data', () => {
+      fetchStudentsData();
+    });
+    return () => sub.remove();
+  }, []);
+
   const onRefresh = React.useCallback(() => {
     setRefreshing(true);
     fetchStudentsData();
   }, []);
 
   const filteredStudents = students.filter(s =>
-    s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    s.class.toLowerCase().includes(searchQuery.toLowerCase())
+    s.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  const markAttendance = async (studentId: number, status: 'present' | 'absent') => {
+    if (!activeTrip?.id) {
+      Alert.alert('No Active Trip', 'Please start a trip first.');
+      return;
+    }
+
+    try {
+      const student = students.find(s => s.id === studentId);
+      await fetchApi('/api/driver/attendance', {
+        method: 'POST',
+        body: JSON.stringify({
+          trip_id: activeTrip.id,
+          student_id: studentId,
+          stop_id: student.stop_id,
+          type: activeTrip.trip_type || 'pickup',
+          status: status === 'present' ? 1 : 0
+        })
+      });
+
+      setStudents(prev => prev.map(s => s.id === studentId ? { ...s, attendance: status } : s));
+    } catch (error: any) {
+      Alert.alert('Error', error.message || 'Failed to mark attendance');
+    }
+  };
+
+  const handleBulkAttendance = async (action: 'load_all' | 'clear_all') => {
+    if (!activeTrip?.id) {
+      Alert.alert('No Active Trip', 'Please start a trip first.');
+      return;
+    }
+
+    try {
+      setLoading(true);
+      await fetchApi('/api/driver/trips', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          trip_id: activeTrip.id,
+          route_id: routeData.id,
+          trip_type: activeTrip.trip_type,
+          action: action === 'load_all' ? 'load_all_return' : 'reset_all_attendance'
+        })
+      });
+
+      await fetchStudentsData();
+      Alert.alert('Success', action === 'load_all' ? 'All students marked as boarded.' : 'Attendance cleared.');
+    } catch (error: any) {
+      Alert.alert('Error', error.message || 'Failed to update bulk attendance');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const getInitials = (name: string) => {
+    return name ? name.charAt(0).toUpperCase() : '?';
+  };
 
   if (loading && students.length === 0) {
     return (
-      <View className="flex-1 items-center justify-center bg-slate-50">
+      <View className="flex-1 items-center justify-center bg-slate-50 dark:bg-slate-950">
         <ActivityIndicator size="large" color="#4f46e5" />
       </View>
     );
   }
 
   return (
-    <View className="flex-1 bg-slate-50">
-      {/* Header Section */}
-      <View
-        className="bg-white px-6 pb-6 pt-2 rounded-b-[40px] shadow-sm border-b border-slate-100"
-        style={{ paddingTop: insets.top + 10 }}
-      >
-        <View className="flex-row justify-between items-center mb-6">
-          <View>
-            <Text className="text-slate-400 text-xs font-bold uppercase tracking-[2px]">Daily Roster</Text>
-            <Text className="text-slate-900 text-3xl font-black">Students</Text>
-          </View>
-          <TouchableOpacity className="w-12 h-12 bg-indigo-50 rounded-2xl items-center justify-center">
-            <Ionicons name="filter" size={20} color="#6366f1" />
-          </TouchableOpacity>
-        </View>
-
-        {/* Search Bar */}
-        <View className="flex-row items-center bg-slate-100 px-4 py-3.5 rounded-2xl border border-slate-200/50">
-          <Ionicons name="search" size={20} color="#94a3b8" />
-          <TextInput
-            placeholder="Search by name or class..."
-            placeholderTextColor="#94a3b8"
-            className="flex-1 ml-3 font-bold text-slate-700"
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
-        </View>
-      </View>
-
+    <View className="flex-1 bg-slate-50 dark:bg-slate-950">
       <ScrollView
         className="flex-1"
-        contentContainerStyle={{ padding: 24, paddingBottom: 100 }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#4f46e5" />
         }
+        contentContainerStyle={{ 
+          paddingTop: insets.top + 20,
+          paddingBottom: 40
+        }}
       >
-        {/* Stats Row */}
-        <View className="flex-row gap-3 mb-8">
-          <View className="flex-1 bg-indigo-600 p-4 rounded-3xl shadow-lg shadow-indigo-200">
-            <Text className="text-white/70 text-[10px] font-bold uppercase mb-1">Total</Text>
-            <Text className="text-white text-2xl font-black">{students.length}</Text>
+        {/* Header */}
+        <View className="px-6 flex-row justify-between items-end mb-6">
+          <View>
+            <Text className="text-sm font-semibold text-blue-600 dark:text-blue-400 mb-0.5">
+              {routeData?.route_code ? `Route #${routeData.route_code}` : 'No Route'}
+            </Text>
+            <Text className="text-3xl font-black text-slate-900 dark:text-white tracking-tight">Daily Roster</Text>
           </View>
-          <View className="flex-1 bg-emerald-500 p-4 rounded-3xl shadow-lg shadow-emerald-200">
-            <Text className="text-white/70 text-[10px] font-bold uppercase mb-1">Picked</Text>
-            <Text className="text-white text-2xl font-black">{students.filter(s => s.attendance === 'present').length}</Text>
-          </View>
-          <View className="flex-1 bg-rose-500 p-4 rounded-3xl shadow-lg shadow-rose-200">
-            <Text className="text-white/70 text-[10px] font-bold uppercase mb-1">Absent</Text>
-            <Text className="text-white text-2xl font-black">{students.filter(s => s.attendance === 'absent').length}</Text>
-          </View>
+          <TouchableOpacity className="w-10 h-10 bg-slate-200 dark:bg-slate-800 rounded-full items-center justify-center shadow-sm border border-white dark:border-slate-700">
+            <Ionicons name="person-circle" size={24} color="#64748b" />
+          </TouchableOpacity>
         </View>
 
-        <Text className="text-slate-900 font-black text-lg mb-4">Assigned Students</Text>
-
-        {filteredStudents.map((student) => (
-          <TouchableOpacity
-            key={student.id}
-            className="bg-white p-4 rounded-[28px] mb-4 shadow-sm border border-slate-100 flex-row items-center"
-          >
-            {/* Student Icon/Avatar */}
-            <View className={`w-14 h-14 rounded-2xl items-center justify-center mr-4 ${student.attendance === 'present' ? 'bg-emerald-50' :
-                student.attendance === 'absent' ? 'bg-rose-50' :
-                  'bg-indigo-50'
-              }`}>
-              <Ionicons
-                name="person"
-                size={24}
-                color={
-                  student.attendance === 'present' ? '#10b981' :
-                    student.attendance === 'absent' ? '#f43f5e' :
-                      '#6366f1'
-                }
-              />
-              {/* Status Indicator */}
-              <View className={`absolute -top-1 -right-1 w-4 h-4 rounded-full border-2 border-white ${student.attendance === 'present' ? 'bg-emerald-500' :
-                  student.attendance === 'absent' ? 'bg-rose-500' :
-                    'bg-amber-400'
-                }`} />
+        <View className="px-6 space-y-5">
+          {/* Unified Stats Dashboard */}
+          <View className="bg-slate-900 dark:bg-slate-800 rounded-[32px] p-5 flex-row justify-between items-center shadow-xl shadow-slate-900/20">
+            <View className="items-center flex-1">
+              <Text className="text-slate-400 dark:text-slate-500 text-[10px] font-bold tracking-widest mb-1">TOTAL</Text>
+              <Text className="text-3xl font-black text-white">{students.length}</Text>
             </View>
-
-            <View className="flex-1">
-              <Text className="text-slate-900 font-bold text-base">{student.name}</Text>
-              <View className="flex-row items-center">
-                <Text className="text-slate-500 text-xs font-semibold">{student.class}</Text>
-                {(student.phone_no || student.parent_phone_no) && (
-                  <>
-                    <Text className="text-slate-300 mx-2">•</Text>
-                    <View className="flex-row items-center">
-                      {student.phone_no && (
-                        <Text className="text-indigo-500 text-[10px] font-bold mr-2">S: {student.phone_no}</Text>
-                      )}
-                      {student.parent_phone_no && (
-                        <Text className="text-indigo-500 text-[10px] font-bold">
-                          {student.parent_name ? `${student.parent_name}: ` : 'P: '}{student.parent_phone_no}
-                        </Text>
-                      )}
-                    </View>
-                  </>
-                )}
-              </View>
-              <View className="flex-row items-center mt-1">
-                <Ionicons name="location-outline" size={12} color="#94a3b8" />
-                <Text className="text-slate-400 text-[10px] ml-1 font-medium" numberOfLines={1}>
-                  {student.stopName}
-                </Text>
-              </View>
+            <View className="w-[1px] h-10 bg-slate-700 dark:bg-slate-600 rounded-full" />
+            <View className="items-center flex-1">
+              <Text className="text-emerald-400 text-[10px] font-bold tracking-widest mb-1">BOARDED</Text>
+              <Text className="text-3xl font-black text-white">{students.filter(s => s.attendance === 'present').length}</Text>
             </View>
-
-            <TouchableOpacity 
-              onPress={() => (student.parent_phone_no || student.phone_no) && Linking.openURL(`tel:${student.parent_phone_no || student.phone_no}`)}
-              disabled={!(student.parent_phone_no || student.phone_no)}
-              className={`w-10 h-10 rounded-full items-center justify-center border ${(student.parent_phone_no || student.phone_no) ? 'bg-indigo-50 border-indigo-100' : 'bg-slate-50 border-slate-100 opacity-50'}`}
-            >
-              <Ionicons name="call" size={18} color={(student.parent_phone_no || student.phone_no) ? "#6366f1" : "#94a3b8"} />
-            </TouchableOpacity>
-          </TouchableOpacity>
-        ))}
-
-        {filteredStudents.length === 0 && (
-          <View className="items-center justify-center py-20">
-            <View className="w-20 h-20 bg-slate-100 rounded-full items-center justify-center mb-4">
-              <Ionicons name="search" size={40} color="#cbd5e1" />
+            <View className="w-[1px] h-10 bg-slate-700 dark:bg-slate-600 rounded-full" />
+            <View className="items-center flex-1">
+              <Text className="text-rose-400 text-[10px] font-bold tracking-widest mb-1">ABSENT</Text>
+              <Text className="text-3xl font-black text-white">{students.filter(s => s.attendance === 'absent').length}</Text>
             </View>
-            <Text className="text-slate-400 font-bold">No students found</Text>
           </View>
-        )}
+
+          {/* Search & Bulk Action Row */}
+          <View className="flex-row gap-3 mt-4">
+            <View className="flex-1 bg-white dark:bg-slate-900 rounded-2xl flex-row items-center px-4 shadow-sm border border-slate-200 dark:border-slate-800">
+              <Ionicons name="search" size={18} color="#94a3b8" />
+              <TextInput 
+                placeholder="Search student..." 
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                className="flex-1 bg-transparent py-3.5 ml-3 text-sm font-medium text-slate-700 dark:text-slate-200" 
+                placeholderTextColor="#94a3b8"
+              />
+            </View>
+            <TouchableOpacity 
+              onPress={() => handleBulkAttendance('load_all')}
+              className="bg-blue-600 px-5 rounded-2xl shadow-md shadow-blue-600/20 items-center justify-center"
+            >
+              <Text className="text-white font-bold text-sm tracking-wide">BOARD ALL</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* Students List */}
+          <View className="mt-6">
+            <View className="flex-row justify-between items-center mb-3 px-1">
+              <Text className="text-lg font-bold text-slate-800 dark:text-slate-100">Assigned Students</Text>
+              <TouchableOpacity>
+                <Ionicons name="filter" size={18} color="#94a3b8" />
+              </TouchableOpacity>
+            </View>
+            
+            <View className="space-y-3">
+              {filteredStudents.map((student) => (
+                <View key={student.id} className="bg-white dark:bg-slate-900 p-4 rounded-[24px] shadow-sm border border-slate-100 dark:border-slate-800 flex-col gap-3 relative overflow-hidden mb-3">
+                  
+                  {/* Status Indicator Bar */}
+                  <View className={`absolute top-0 left-0 right-0 h-1 ${student.attendance === 'present' ? 'bg-emerald-500' : 'bg-slate-200 dark:bg-slate-800'}`} />
+
+                  {/* Top Row: Info */}
+                  <View className="flex-row justify-between items-start pt-1">
+                    <View className="flex-row gap-3.5 items-center flex-1">
+                      <View className={`w-11 h-11 rounded-full items-center justify-center ${student.attendance === 'present' ? 'bg-emerald-100 dark:bg-emerald-900/30' : 'bg-slate-100 dark:bg-slate-800'} overflow-hidden`}>
+                        {student.photo_url ? (
+                          <Image source={{ uri: getFullImageUrl(student.photo_url) }} className="w-full h-full" />
+                        ) : (
+                          <Text className={`font-bold text-lg ${student.attendance === 'present' ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400'}`}>
+                            {getInitials(student.name)}
+                          </Text>
+                        )}
+                      </View>
+                      <View className="flex-1">
+                        <Text className="font-bold text-slate-800 dark:text-slate-100 text-[15px] leading-tight mb-0.5" numberOfLines={1}>
+                          {student.name}
+                        </Text>
+                        <View className="flex-row items-center gap-1">
+                          <Ionicons name="location" size={10} color="#94a3b8" />
+                          <Text className="text-[11px] text-slate-500 dark:text-slate-400 font-medium" numberOfLines={1}>
+                            {student.stopName}
+                          </Text>
+                        </View>
+                      </View>
+                    </View>
+                    
+                    {student.attendance === 'present' ? (
+                      <View className="bg-emerald-50 dark:bg-emerald-900/30 p-1.5 rounded-full">
+                        <Ionicons name="checkmark" size={16} color="#10b981" strokeWidth={3} />
+                      </View>
+                    ) : (
+                      <TouchableOpacity>
+                        <Ionicons name="ellipsis-vertical" size={18} color="#cbd5e1" />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+
+                  {/* Divider */}
+                  <View className="h-[1px] w-full bg-slate-100 dark:bg-slate-800" />
+
+                  {/* Bottom Row: Contact & Actions */}
+                  <View className="flex-row justify-between items-center">
+                    <View className="flex-row items-center gap-2.5">
+                      <TouchableOpacity 
+                        onPress={() => (student.parent_phone_no || student.phone_no) && Linking.openURL(`tel:${student.parent_phone_no || student.phone_no}`)}
+                        className="w-8 h-8 rounded-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 items-center justify-center"
+                      >
+                        <Ionicons name="call" size={13} color="#2563eb" />
+                      </TouchableOpacity>
+                      <View className="justify-center">
+                        <Text className="text-[10px] text-slate-400 dark:text-slate-500 font-semibold uppercase leading-none mb-0.5">
+                          {student.parent_name || 'PARENT'}
+                        </Text>
+                        <Text className="text-xs font-bold text-slate-700 dark:text-slate-300 leading-none">
+                          {student.parent_phone_no || student.phone_no}
+                        </Text>
+                      </View>
+                    </View>
+                    
+                    <View className="flex-row gap-2">
+                      <TouchableOpacity 
+                        onPress={() => markAttendance(student.id, 'absent')}
+                        className={`w-10 h-10 rounded-xl items-center justify-center shadow-sm ${student.attendance === 'absent' ? 'bg-rose-500' : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700'}`}
+                      >
+                        <Ionicons name="close" size={18} color={student.attendance === 'absent' ? '#fff' : '#f43f5e'} strokeWidth={2.5} />
+                      </TouchableOpacity>
+                      <TouchableOpacity 
+                        onPress={() => markAttendance(student.id, 'present')}
+                        className={`w-10 h-10 rounded-xl items-center justify-center shadow-sm ${student.attendance === 'present' ? 'bg-slate-900 dark:bg-slate-700' : 'bg-slate-900 dark:bg-slate-800'}`}
+                      >
+                        <Ionicons name="checkmark" size={18} color="#fff" strokeWidth={2.5} />
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                </View>
+              ))}
+            </View>
+          </View>
+        </View>
       </ScrollView>
     </View>
   );
